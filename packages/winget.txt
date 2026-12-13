@@ -1,0 +1,10 @@
+Git.Git
+GitHub.cli
+Microsoft.PowerShell
+Microsoft.WindowsTerminal
+Neovim.Neovim
+JesseDuffield.lazygit
+BurntSushi.ripgrep.MSVC
+sharkdp.fd
+junegunn.fzf
+jqlang.jq

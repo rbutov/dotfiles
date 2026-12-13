@@ -1,0 +1,4 @@
+brew "watchman"
+brew "fastlane"
+brew "cocoapods"
+cask "android-studio"

@@ -1,0 +1,23 @@
+# Set identity per machine in ~/.gitconfig or per repository.
+[init]
+    defaultBranch = main
+[fetch]
+    prune = true
+[pull]
+    ff = only
+[push]
+    default = simple
+[diff]
+    algorithm = histogram
+    colorMoved = default
+[merge]
+    conflictStyle = diff3
+[alias]
+    st = status --short --branch
+    last = log -1 --stat
+    graph = log --graph --pretty=oneline --abbrev-commit --decorate -30
+    staged = diff --cached
+    wt = worktree list
+    recent = branch --sort=-committerdate
+[include]
+    path = local.inc

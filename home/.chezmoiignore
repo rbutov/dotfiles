@@ -1,0 +1,17 @@
+{{ if eq .chezmoi.os "windows" }}
+.config/nvim
+.config/terminal
+.config/fish
+.config/ghostty
+.config/lazygit
+.config/tmux
+.local
+{{ else }}
+AppData
+Documents
+{{ end }}
+{{ if eq .chezmoi.os "darwin" }}
+.config/lazygit
+{{ else }}
+Library
+{{ end }}

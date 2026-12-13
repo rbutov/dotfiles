@@ -1,0 +1,27 @@
+#!/bin/sh
+# One reusable session per physical project or worktree, even for matching names.
+set -eu
+command -v tmux >/dev/null || { echo 'Install tmux to use dev.' >&2; exit 1; }
+detach=no
+if [ "${1:-}" = --detach ]; then
+    detach=yes
+    shift
+fi
+cd "${1:-.}" || exit 1
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+name=$(basename "$root" | LC_ALL=C tr -cs 'A-Za-z0-9_-' '-' | cut -c1-18)
+id=$(printf '%s' "$root" | cksum | cut -d' ' -f1)
+session="${name%-}-$id"
+if ! tmux has-session -t "=$session" 2>/dev/null; then
+    # Preserve the editor pane as a shell and leave the other pane for checks.
+    tmux new-session -d -s "$session" -c "$root" -n work \; \
+        split-window -dh -p 35 -c "$root" -t "$session:work"
+fi
+if [ "$detach" = yes ]; then
+    printf '%s\n' "$session"
+    exit 0
+fi
+if [ -n "${TMUX:-}" ]; then
+    exec tmux switch-client -t "=$session"
+fi
+exec tmux attach-session -t "=$session"

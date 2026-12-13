@@ -1,0 +1,11 @@
+git
+gh
+fish
+tmux
+neovim
+ripgrep
+fd-find
+fzf
+jq
+bat
+build-essential

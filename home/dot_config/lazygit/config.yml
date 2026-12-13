@@ -1,0 +1,11 @@
+gui:
+  showFileTree: true
+  scrollHeight: 6
+  theme:
+    activeBorderColor: [cyan, bold]
+    inactiveBorderColor: [default]
+    selectedLineBgColor: [blue]
+git:
+  autoFetch: false
+  autoRefresh: true
+confirmOnQuit: true

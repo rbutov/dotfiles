@@ -1,0 +1,16 @@
+background = 0b1820
+foreground = d7e3e6
+selection-background = 244052
+selection-foreground = f2f9fa
+cursor-color = 55d6c2
+cursor-style = block
+font-size = 14
+window-padding-x = 12
+window-padding-y = 10
+window-inherit-working-directory = true
+confirm-close-surface = true
+clipboard-paste-protection = true
+{{ if eq .chezmoi.os "darwin" -}}
+macos-option-as-alt = left
+{{ end -}}
+config-file = ?local.ghostty
