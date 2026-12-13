@@ -23,7 +23,7 @@ class File:
     executable: bool
 
 
-def render(tmp, bootstrap=False, skills=None, system=None):
+def render(tmp, bootstrap=False, skills=None, system=None, oh_my_zsh=False):
     """Keep state, rendered templates and optional skill installation off the live home."""
     tool = tools.chezmoi(tmp, bootstrap)
     stage = tmp / "home"
@@ -38,6 +38,13 @@ def render(tmp, bootstrap=False, skills=None, system=None):
     if system:  # Exercise the other platform templates in tests.
         command += ["--override-data", json.dumps({"chezmoi": {"os": system}})]
     subprocess.run(command + ["apply", "--exclude", "scripts,externals"], check=True)
+    if oh_my_zsh:
+        if not (stage / ".config/terminal/work.sh").is_file():
+            raise ValueError("The Oh My Zsh hook is available on macOS and Linux.")
+        hook = stage / ".oh-my-zsh/custom/work.zsh"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text('if [ -r "$HOME/.config/terminal/work.sh" ]; then\n'
+                        '    . "$HOME/.config/terminal/work.sh"\nfi\n', encoding="utf-8")
     if skills:
         installer = skills.expanduser().resolve() / "install.py"
         if not installer.is_file():
@@ -71,6 +78,18 @@ def compare(stage, home):
         relative = path.relative_to(stage)
         desired = inspect_file(stage, relative)
         current = inspect_file(home, relative)
+        if relative == Path(".config/git/ignore") and current:
+            # Local rules come last so user exceptions still take precedence.
+            existing = set(current.data.splitlines())
+            missing = [rule for rule in desired.data.splitlines() if rule not in existing]
+            prefix = b"".join(rule + b"\n" for rule in missing)
+            desired = File(prefix + current.data, current.executable)
+        if relative in (Path(".config/nvim/init.lua"), Path("AppData/Local/nvim/init.lua")):
+            legacy = relative.with_suffix(".vim")
+            previous = inspect_file(home, legacy)
+            if previous:
+                # A second startup file breaks Neovim even if init.lua matches.
+                changes[legacy] = (previous, None)
         if current != desired:
             changes[relative] = (current, desired)
     return changes
@@ -93,8 +112,9 @@ def missing_only(changes):
     # Keep a customized skill and its picker metadata together.
     keep = {key.parts[:3] for key, (old, _) in changes.items()
             if old and key.parts[:2] == (".agents", "skills")}
+    blocked = {key.with_suffix(".lua") for key, (_, new) in changes.items() if new is None}
     return {key: pair for key, pair in changes.items()
-            if pair[0] is None and key.parts[:3] not in keep}
+            if pair[0] is None and key.parts[:3] not in keep and key not in blocked}
 
 
 def apply(home, changes, replace):
@@ -106,20 +126,28 @@ def apply(home, changes, replace):
         backup = Path(tempfile.mkdtemp(prefix=datetime.now().strftime(".dotfiles-backup-%Y%m%d-%H%M%S-"), dir=home))
         print(f"Backup: {backup}", flush=True)
         for key in conflicts:
-            write(backup / key, changes[key][0])
+            if changes[key][1] is None:
+                (backup / key).parent.mkdir(parents=True, exist_ok=True)
+            else:
+                write(backup / key, changes[key][0])
 
     completed = []
     try:
         for key, (old, new) in changes.items():
             if inspect_file(home, key) != old:
                 raise ValueError(f"File changed during installation: {key}")
-            write(home / key, new)
+            if new is None:
+                (home / key).rename(backup / key)
+            else:
+                write(home / key, new)
             completed.append(key)
     except (OSError, ValueError, KeyboardInterrupt):
         for key in reversed(completed):
             old, installed = changes[key]
             if inspect_file(home, key) != installed:
                 print(f"Kept concurrent change to {key}", file=sys.stderr)
+            elif installed is None:
+                (backup / key).rename(home / key)
             elif old is None:
                 (home / key).unlink()
             else:
@@ -134,7 +162,9 @@ def main():
         sub = commands.add_parser(action)
         sub.add_argument("--home", type=Path, default=Path.home(), help="target home directory")
         sub.add_argument("--bootstrap", action="store_true", help="fetch temporary chezmoi if missing")
-        sub.add_argument("--skills", type=Path, help="also run the installer from this trusted skills checkout")
+        sub.add_argument("--skills", type=Path, nargs="?", const=ROOT.parent / "skills",
+                         help="use the trusted sibling skills checkout or give its path")
+        sub.add_argument("--oh-my-zsh", action="store_true", help="load shortcuts via the default custom folder")
         if action == "apply":
             policy = sub.add_mutually_exclusive_group()
             policy.add_argument("--replace", action="store_true", help="back up differing files before replacing")
@@ -150,10 +180,11 @@ def main():
         return tools.packages(args.group, args.install)
     home = args.home.expanduser().absolute()
     with tempfile.TemporaryDirectory(prefix="dotfiles-") as tmp:
-        stage = render(Path(tmp), args.bootstrap, args.skills)
+        stage = render(Path(tmp), args.bootstrap, args.skills, oh_my_zsh=args.oh_my_zsh)
         changes = compare(stage, home)
-        for key, (old, _) in changes.items():
-            print(f"{'DIFF' if old else 'NEW ':4}  {key}")
+        for key, (old, new) in changes.items():
+            action = "BACKUP" if new is None else ("DIFF" if old else "NEW")
+            print(f"{action:6}  {key}")
         if not changes:
             print("All managed files are current.")
             return 0

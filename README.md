@@ -2,26 +2,51 @@
 
 My development environment for macOS, Linux and Windows. [chezmoi](https://www.chezmoi.io/) renders the platform-specific files in [home](home). The installer previews changes and checks for conflicts before writing. My [AI team skills](https://github.com/rbutov/skills) live in their own repository.
 
-## New laptop
+## Set up or rerun from ~/code
 
-Start with Python 3.9+, Git and GitHub CLI. Sign in with `gh auth login` for private repo access. From a directory where both checkouts can live side by side, run
+Start with Python 3.9+, Git and GitHub CLI. Sign in with `gh auth login` for private repo access. On macOS, Linux or WSL, these commands reuse existing checkouts. Start in your home workspace even when the terminal opens in an app repository.
 
 ```sh
-gh repo clone rbutov/dotfiles
-gh repo clone rbutov/skills
-cd dotfiles
-python3 setup.py plan --bootstrap --skills ../skills
-python3 setup.py apply --bootstrap --skills ../skills
+mkdir -p "$HOME/code"
+cd "$HOME/code" || exit
+[ -d dotfiles/.git ] || gh repo clone rbutov/dotfiles
+[ -d skills/.git ] || gh repo clone rbutov/skills
+python3 dotfiles/setup.py plan --bootstrap --skills
+python3 dotfiles/setup.py apply --bootstrap --skills --keep-existing
+python3 dotfiles/setup.py check --bootstrap --skills
 ```
 
-On Windows, use `py -3` in place of `python3`. With a ZIP, extract both folders side by side and start from `cd dotfiles`.
+Use trusted checkouts only. To load the shortcuts through Oh My Zsh's default custom directory, add `--oh-my-zsh` to plan, apply and check. Your `.zshrc` stays untouched. Start a new terminal tab after applying.
 
-- **Dotfiles only** — omit `--skills ../skills`. The flag runs the trusted checkout's installer in a temporary home.
+On Windows with PowerShell 7, use
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$HOME/code" | Out-Null
+Set-Location "$HOME/code"
+if (!(Test-Path dotfiles/.git)) { gh repo clone rbutov/dotfiles }
+if (!(Test-Path skills/.git)) { gh repo clone rbutov/skills }
+py -3 dotfiles/setup.py plan --bootstrap --skills
+py -3 dotfiles/setup.py apply --bootstrap --skills --keep-existing
+py -3 dotfiles/setup.py check --bootstrap --skills
+```
+
+With a ZIP, extract the folders side by side, open their parent and run the Python commands. Inside the dotfiles checkout, use `python3 setup.py` instead. `--skills` uses the sibling checkout regardless of the current directory. To select a different trusted checkout, supply its path after the flag.
+
+- **Dotfiles only** — omit `--skills`. The flag runs the trusted checkout's installer in a temporary home.
 - **Skills only** — run `python3 install.py` from the skills repository.
 - **Offline** — use an existing chezmoi on PATH. If it is missing, `--bootstrap` downloads a temporary copy of [v2.75.0](https://github.com/twpayne/chezmoi/releases/tag/v2.75.0) and checks its [SHA-256](packages/chezmoi.sha256). Downloads cover Intel/AMD 64-bit and ARM64 on all three systems.
 - **Existing laptop** — default application stops before any writes if a managed file differs. Use `--keep-existing` to add missing files only, or `--replace` after reviewing the list to back up and replace differences. Unrelated files are left alone. The installer refuses links and junctions along managed paths.
 
+### When files differ
+
+Review the plan before choosing `--replace`. When you keep existing settings, `check` continues to flag any differences. For a reviewed upgrade, use `python3 dotfiles/setup.py apply --bootstrap --skills --replace` from the parent directory.
+
+- An existing Git ignore file keeps its rules and exceptions. Replacement prepends only missing defaults. Nothing is removed from the local rule list.
+- Neovim cannot start cleanly with both `init.vim` and `init.lua`. A `BACKUP` entry for `init.vim` means `--replace` moves it to the dated backup before activating Lua. `--keep-existing` skips Lua when a legacy file is present. If both already exist, review and resolve the conflict. To revert, first move `init.lua` aside and then restore `init.vim`.
+
 ## Install programs separately
+
+Run the remaining commands from the dotfiles checkout (`cd ~/code/dotfiles`).
 
 ```sh
 python3 setup.py doctor
@@ -44,7 +69,7 @@ On macOS, preview `python3 setup.py packages --group mobile` for [mobile develop
 
 Your login shell and existing `~/.gitconfig` stay in place. Set Git identity locally if needed. The setup assumes the default home and config locations. Check `$PROFILE` when Windows redirects Documents to OneDrive.
 
-**Fish** loads shortcuts automatically in a new interactive shell. For **Zsh or Bash**, source the following from your shell startup file if you want the shortcuts.
+**Fish** loads shortcuts automatically in a new interactive shell. For **Zsh or Bash** without the Oh My Zsh hook, source the following from your shell startup file if you want the shortcuts.
 
 ```sh
 . "$HOME/.config/terminal/work.sh"

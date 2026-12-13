@@ -81,6 +81,8 @@ def doctor():
     tools += ["pwsh", "winget"] if sys.platform == "win32" else ["fish", "tmux", "ghostty"]
     for name in tools:
         path = shutil.which(name)
+        if name == "ghostty" and not path and sys.platform == "darwin":
+            path = shutil.which("/Applications/Ghostty.app/Contents/MacOS/ghostty")
         if name == "fd" and not path:
             path = shutil.which("fdfind")
         print(f"{name:10} {path or 'missing from PATH'}")

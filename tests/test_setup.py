@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+# Support unittest discovery from both the checkout and its parent.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import setup
 from scripts import tools
 
@@ -82,6 +84,71 @@ class LaptopTests(unittest.TestCase):
         self.assertEqual(untouched.read_bytes(), b"user-owned")
         self.run_cli("check")
 
+    def test_preserve_local_ignore_rules_on_replacement(self):
+        ignore = self.home / ".config/git/ignore"
+        ignore.parent.mkdir(parents=True)
+        local = b"**/.claude/settings.local.json\nprivate/\n!docs/private/"
+        ignore.write_bytes(local)
+        self.run_cli("apply", "--replace")
+        self.assertTrue(ignore.read_bytes().endswith(local))
+        self.assertIn(b".DS_Store", ignore.read_bytes().splitlines())
+        self.assertEqual(ignore.read_bytes().count(b"**/.claude/settings.local.json"), 1)
+        self.run_cli("check")
+        self.run_cli("apply")
+        self.assertEqual(len(list(self.home.glob(".dotfiles-backup-*"))), 1)
+
+    def test_existing_neovim_config(self):
+        path = "AppData/Local" if os.name == "nt" else ".config"
+        legacy = self.home / path / "nvim/init.vim"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"set number\n")
+        lua = legacy.with_suffix(".lua")
+        self.run_cli("apply", status=1)
+        self.run_cli("apply", "--keep-existing")
+        self.assertFalse(lua.exists())
+        self.assertTrue(legacy.exists())
+        self.run_cli("apply", "--replace")
+        self.assertTrue(lua.is_file())
+        self.assertFalse(legacy.exists())
+        backup, = self.home.glob(".dotfiles-backup-*")
+        self.assertEqual((backup / path / "nvim/init.vim").read_bytes(), b"set number\n")
+        self.run_cli("check")
+
+    def test_failed_upgrade_restores_legacy_editor(self):
+        self.home.mkdir()
+        legacy = self.home / "init.vim"
+        legacy.write_bytes(b"set number")
+        old = setup.File(legacy.read_bytes(), False)
+        plan = {
+            Path("init.vim"): (old, None),
+            Path("init.lua"): (None, setup.File(b"vim.opt.number = true", False)),
+        }
+        with mock.patch.object(setup, "write", side_effect=OSError("simulated failure")), \
+             self.assertRaisesRegex(OSError, "simulated failure"), redirect_stdout(StringIO()):
+            setup.apply(self.home, plan, True)
+        self.assertEqual(legacy.read_bytes(), old.data)
+        self.assertFalse((self.home / "init.lua").exists())
+
+    def test_detect_dual_neovim_startup_files(self):
+        self.run_cli("apply")
+        path = "AppData/Local" if os.name == "nt" else ".config"
+        legacy = self.home / path / "nvim/init.vim"
+        legacy.write_bytes(b"set number\n")
+        self.run_cli("check", status=1)
+        self.run_cli("apply", "--replace")
+        self.assertFalse(legacy.exists())
+        self.run_cli("check")
+
+    @unittest.skipIf(os.name == "nt", "Unix shell")
+    def test_opt_in_shell_keeps_existing_zshrc(self):
+        self.home.mkdir()
+        rc = self.home / ".zshrc"
+        rc.write_bytes(b"export KEEP=1\n")
+        self.run_cli("apply", "--oh-my-zsh")
+        self.run_cli("check", "--oh-my-zsh")
+        self.assertEqual(rc.read_bytes(), b"export KEEP=1\n")
+        self.assertTrue((self.home / ".oh-my-zsh/custom/work.zsh").is_file())
+
     def test_links_are_refused(self):
         self.home.mkdir()
         outside = self.tmp / "external"
@@ -115,7 +182,7 @@ class LaptopTests(unittest.TestCase):
         if not (skill_repo / "install.py").is_file():
             self.skipTest("Clone the skills checkout beside dotfiles to test combined installation.")
         args = ("--skills", str(skill_repo))
-        self.run_cli("apply", *args)
+        self.run_cli("apply", "--skills")
         self.run_cli("check", *args)
         for name in ("feature-team", "research-team"):
             path = self.home / ".agents/skills" / name
