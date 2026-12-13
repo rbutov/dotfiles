@@ -88,6 +88,27 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("Omit --skills", self.cli("apply", "--profile", "work", "--skills", status=1))
         self.assertFalse(self.home.exists())
 
+    def test_personal_runtime_defaults_are_optional_and_respect_existing_config(self):
+        config = self.home / ".config/mise/config.toml"
+        self.cli("apply", "--profile", "personal")
+        self.assertFalse(config.exists())
+        self.cli("plan", "--runtimes")
+        self.assertFalse(config.exists())
+        self.cli("apply", "--runtimes")
+        self.assertEqual(config.read_bytes(), (tools.PACKAGES / "mise.toml").read_bytes())
+        self.cli("check", "--runtimes")
+        config.write_bytes(b"# custom")
+        self.cli("apply", "--runtimes", "--keep-existing")
+        self.assertEqual(config.read_bytes(), b"# custom")
+        self.cli("check", "--runtimes", status=1)
+
+    def test_work_refuses_runtime_defaults(self):
+        self.assertIn("Omit --runtimes", self.cli("apply", "--profile", "work", "--runtimes", status=1))
+        self.assertFalse(self.home.exists())
+        self.cli("apply", "--profile", "work")
+        self.assertIn("Omit --runtimes", self.cli("apply", "--runtimes", status=1))
+        self.assertFalse((self.home / ".config/mise").exists())
+
     def test_bad_profile_fails_closed(self):
         marker = self.home / setup.PROFILE_PATH
         marker.parent.mkdir(parents=True)

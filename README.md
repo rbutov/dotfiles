@@ -11,14 +11,48 @@ Choose **personal** or **work**. Both profiles use [chezmoi](https://www.chezmoi
 | Windows | [WinGet tools](packages/winget.txt) | [WinGet tools](packages/work/winget.txt) without Windows Terminal |
 | Personal agent integration | Optional [team skills](https://github.com/rbutov/skills) and tmux shortcuts | Skipped |
 
-## Start in ~/code
+## Quick setup without a GitHub login
 
-Use Python 3.9+, Git and an authenticated GitHub CLI. From a ZIP, open the folder containing `dotfiles/` and skip cloning. An installed chezmoi works offline. If absent, `--bootstrap` downloads a temporary [v2.75.0](https://github.com/twpayne/chezmoi/releases/tag/v2.75.0) binary and verifies its [SHA-256](packages/chezmoi.sha256). Use preinstalled chezmoi and omit that flag on machines with restricted downloads.
+Use Python 3.9 or newer. Download [bootstrap.py](bootstrap.py) to a new folder and review it. The script fetches ZIP snapshots of the protected `main` branches over HTTPS and removes them when it exits. It needs neither Git nor the GitHub CLI. Use an installed chezmoi or let the script download a temporary [v2.75.0](https://github.com/twpayne/chezmoi/releases/tag/v2.75.0) binary and verify its [SHA-256](packages/chezmoi.sha256).
+
+On macOS or Linux, choose `work` or `personal` on the first line. The personal profile includes both team skills. Work downloads only dotfiles and leaves existing agents alone.
 
 ```sh
-mkdir -p "$HOME/code"
-cd "$HOME/code" || exit
-[ -d dotfiles/.git ] || gh repo clone rbutov/dotfiles
+laptop=work
+curl -fsSL https://raw.githubusercontent.com/rbutov/dotfiles/main/bootstrap.py -o bootstrap.py &&
+  python3 -I bootstrap.py "$laptop" --plan
+```
+
+Review the preview, then run
+
+```sh
+python3 -I bootstrap.py "$laptop"
+python3 -I bootstrap.py "$laptop" --check
+```
+
+On Windows, choose a profile in PowerShell.
+
+```powershell
+$Laptop = "work"
+Invoke-WebRequest https://raw.githubusercontent.com/rbutov/dotfiles/main/bootstrap.py -OutFile bootstrap.py -ErrorAction Stop
+py -3 -I bootstrap.py $Laptop --plan
+```
+
+Run the last line without `--plan` to apply. Use `--check` to verify the files.
+
+- **Existing files** stay in place. A check reports any local differences. For backups and replacement, use a checkout below.
+- **Packages** are optional. Add `--packages --plan` to preview the platform commands. Add `--packages` on apply to run them. This requires an existing package manager. macOS personal installs include T3 Code Nightly, Codex and Claude Code.
+- **Personal runtimes** are optional. Add `--runtimes` to include the [mise defaults](#personal-runtimes). Work rejects this flag.
+- **Skills alone** use `python3 -I bootstrap.py skills`. This downloads only [skills](https://github.com/rbutov/skills). It stops on conflicting files.
+- **Offline** setup uses extracted ZIPs and preinstalled chezmoi. Use the local commands below without `--bootstrap`. Skip package installation.
+
+## Local setup from ~/code
+
+Use this path to keep the repositories for updates. Clone once over public HTTPS. If you already have a trusted checkout, skip its clone line. From extracted ZIPs name the folders `dotfiles` and `skills` and skip cloning entirely.
+
+```sh
+mkdir -p "$HOME/code" && cd "$HOME/code" || exit
+[ -d dotfiles/.git ] || git clone https://github.com/rbutov/dotfiles.git || exit
 ```
 
 ### Work laptop
@@ -40,10 +74,10 @@ python3 dotfiles/setup.py check --profile work --bootstrap
 
 ### Personal laptop
 
-Clone the skills checkout if needed. On macOS the default personal package selection includes T3 Code Nightly, matching my current setup. It skips an existing T3 app or CLI and existing Codex and Claude executables. On Linux and Windows, use the [T3 installer](https://t3.codes/docs/install) and set up the providers separately.
+Skip the clone line if you already have the skills checkout. On macOS the default personal package selection includes T3 Code Nightly, matching my current setup. It skips an existing T3 app or CLI and existing Codex and Claude executables. On Linux and Windows, use the [T3 installer](https://t3.codes/docs/install) and set up the providers separately.
 
 ```sh
-[ -d skills/.git ] || gh repo clone rbutov/skills
+[ -d skills/.git ] || git clone https://github.com/rbutov/skills.git || exit
 python3 dotfiles/setup.py plan --profile personal --bootstrap --skills
 python3 dotfiles/setup.py apply --profile personal --bootstrap --skills --keep-existing
 python3 dotfiles/setup.py packages --profile personal
@@ -58,6 +92,22 @@ python3 dotfiles/setup.py check --profile personal --bootstrap --skills
 
 For dotfiles alone omit `--skills`. That option runs the trusted sibling installer in a temporary home. Pass another path after `--skills` to choose a different trusted checkout. On macOS, add `--group core` to install just the main package list, `--group agents` for just the personal AI apps, or `--group mobile` for mobile tools. Xcode, SDK licenses, signing and account sign-ins remain local.
 
+### Personal runtimes
+
+Add `--runtimes` to personal plan, apply and check commands to manage `~/.config/mise/config.toml` from [packages/mise.toml](packages/mise.toml). This writes version preferences only. It selects [Node 26 LTS](https://nodejs.org/en/about/previous-releases), [pnpm 12](https://github.com/pnpm/pnpm/releases) and [Python 3.15](https://www.python.org/downloads/). Each series can receive patch updates. Project versions take precedence. If you have a custom mise config, keep it and merge the desired versions by hand.
+
+With [mise](https://mise.jdx.dev/getting-started.html) installed, run these commands from your home directory after reviewing the config. The personal macOS core packages include mise. Install it separately elsewhere.
+
+```sh
+cd "$HOME" || exit
+mise install node pnpm python
+mise exec -- node --version
+mise exec -- pnpm --version
+mise exec -- python3 --version
+```
+
+Fish activates mise in a new personal session. For other shells use `mise exec` or follow the [activation instructions](https://mise.jdx.dev/getting-started.html).
+
 ### Windows PowerShell
 
 Choose one profile on the first line. Use the same folders as on macOS and Linux.
@@ -66,14 +116,22 @@ Choose one profile on the first line. Use the same folders as on macOS and Linux
 $Laptop = "work"  # or "personal"
 New-Item -ItemType Directory -Force -Path "$HOME/code" | Out-Null
 Set-Location "$HOME/code"
-if (!(Test-Path dotfiles/.git)) { gh repo clone rbutov/dotfiles }
+if (!(Test-Path dotfiles)) {
+    git clone https://github.com/rbutov/dotfiles.git
+    if ($LASTEXITCODE) { throw "Could not clone dotfiles" }
+}
 $Flags = @("--profile", $Laptop, "--bootstrap")
 if ($Laptop -eq "personal") {
-    if (!(Test-Path skills/.git)) { gh repo clone rbutov/skills }
+    if (!(Test-Path skills)) {
+        git clone https://github.com/rbutov/skills.git
+        if ($LASTEXITCODE) { throw "Could not clone skills" }
+    }
     $Flags += "--skills"
 }
 py -3 dotfiles/setup.py plan @Flags
+if ($LASTEXITCODE) { throw "Preview failed" }
 py -3 dotfiles/setup.py apply @Flags --keep-existing
+if ($LASTEXITCODE) { throw "Setup failed" }
 py -3 dotfiles/setup.py packages --profile $Laptop
 py -3 dotfiles/setup.py check @Flags
 ```
@@ -82,8 +140,8 @@ Add `--install` to the package command after reviewing the list. This assumes de
 
 ### Reruns and conflicts
 
-- An explicit `apply --profile` saves the choice in `~/.config/dotfiles/profile`. Later commands read it automatically. Keep adding `--skills` and `--oh-my-zsh` when you want to include those optional files. A laptop with no saved choice keeps the original personal templates and core-only package default.
-- `doctor` shows the tools for the selected profile. `packages` previews commands. Only `packages --install` runs a package manager. Work rejects personal package groups and `--skills`.
+- An explicit `apply --profile` saves the choice in `~/.config/dotfiles/profile`. Later commands read it automatically. Keep adding `--skills`, `--runtimes` and `--oh-my-zsh` when you want to include those optional files. A laptop with no saved choice keeps the original personal templates and core-only package default.
+- `doctor` shows the tools for the selected profile. `packages` previews commands. Only `packages --install` runs a package manager. Work rejects personal package groups, `--skills` and `--runtimes`.
 - To switch an existing installation, preview the other profile with `plan --profile`, then use `apply --profile` with `--replace` after reviewing the changes. Switching changes managed files and future package selection. It never uninstalls applications, removes skills or deletes unrelated files.
 - Default apply stops before writing if a file differs. `--keep-existing` adds missing files. `check` still reports any differences. `--replace` backs up conflicting files before updating them. Managed paths reject symlinks and junctions.
 - Existing Git ignore rules and exceptions stay intact. Replacement prepends missing defaults. If Neovim already has `init.vim`, `--keep-existing` skips Lua. A `BACKUP` entry means `--replace` moves the old file aside before activating `init.lua`. To revert, move Lua aside first and restore the old file.
@@ -115,7 +173,7 @@ For **Oh My Zsh**, add `--oh-my-zsh` to the plan, apply and check commands to lo
 
 ## Update, check or restore
 
-From `~/code`, reuse the saved profile. Personal users with team skills should also run `git -C skills pull --ff-only` and add `--skills` to the Python commands.
+From `~/code`, reuse the saved profile. Update any sibling skills checkout with `git -C skills pull --ff-only`. Keep the same optional flags on the Python commands as on first install.
 
 ```sh
 git -C dotfiles pull --ff-only

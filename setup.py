@@ -183,6 +183,8 @@ def main():
         sub.add_argument("--skills", type=Path, nargs="?", const=ROOT.parent / "skills",
                          help="use the trusted sibling skills checkout or give its path")
         sub.add_argument("--oh-my-zsh", action="store_true", help="load shortcuts via the default custom folder")
+        sub.add_argument("--runtimes", action="store_true",
+                         help="include the personal mise config for Node, pnpm and Python")
         if action == "apply":
             policy = sub.add_mutually_exclusive_group()
             policy.add_argument("--replace", action="store_true", help="back up differing files before replacing")
@@ -210,9 +212,15 @@ def main():
         group = args.group if choice else (args.group or "core")
         return tools.packages(group, args.install, profile)
 
+    if args.runtimes and profile == "work":
+        raise ValueError("The work profile skips personal mise defaults. Omit --runtimes.")
     with tempfile.TemporaryDirectory(prefix="dotfiles-") as tmp:
         stage = render(Path(tmp), args.bootstrap, args.skills,
                        oh_my_zsh=args.oh_my_zsh, profile=profile)
+        if args.runtimes:
+            config = stage / ".config/mise/config.toml"
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_bytes((tools.PACKAGES / "mise.toml").read_bytes())
         if choice:
             marker = stage / PROFILE_PATH
             marker.parent.mkdir(parents=True, exist_ok=True)
