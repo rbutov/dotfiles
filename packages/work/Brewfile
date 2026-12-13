@@ -1,0 +1,13 @@
+# Work laptops use the shared CLI tools only.
+brew "chezmoi"
+brew "git"
+brew "gh"
+brew "fish"
+brew "tmux"
+brew "neovim"
+brew "lazygit"
+brew "ripgrep"
+brew "fd"
+brew "fzf"
+brew "jq"
+brew "bat"

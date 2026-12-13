@@ -1,2 +1,10 @@
-cask "codex"
-cask "claude-code"
+# Respect existing app installs and standalone CLIs.
+paths = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+paths += [File.expand_path("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+on_path = ->(name) { paths.any? { |dir| File.executable?(File.join(dir, name)) } }
+installed = ["/Applications", File.expand_path("~/Applications")].any? do |dir|
+  ["T3 Code", "T3 Code (Nightly)"].any? { |name| File.directory?(File.join(dir, "#{name}.app")) }
+end
+cask "t3-code@nightly" unless installed || on_path.call("t3")
+cask "codex" unless on_path.call("codex")
+cask "claude-code" unless on_path.call("claude")

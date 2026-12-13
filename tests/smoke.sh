@@ -12,7 +12,8 @@ cleanup() {
     rm -rf "$sandbox"
 }
 trap cleanup EXIT
-python3 -B setup.py apply
+profile=${1:-personal}
+python3 -B setup.py apply --profile "$profile"
 python3 -B setup.py check
 export PATH="$HOME/.local/bin:$PATH"
 test "$(git config --get alias.st)" = "status --short --branch"
@@ -28,9 +29,22 @@ git init --quiet -b main "$HOME/code/one project"
 cd "$HOME/code/one project"
 git -c user.name=Test -c user.email=test@example.invalid commit --quiet --allow-empty -m init
 git worktree add --quiet -b test '../two'
+# The idle tmux panes exit asynchronously. Keep login-shell history writes
+# out of the temporary home while the EXIT trap is removing it.
+export SHELL=/bin/sh HISTFILE=/dev/null
 first=$(dev --detach)
 test "$(dev --detach)" = "$first"
 test "$(dev --detach ../two)" != "$first"
 test "$(tmux list-panes -a | wc -l)" -eq 4
 test "$(tmux show-options -gv prefix)" = C-t
-echo 'Shell, Git, editor and workspace checks passed.'
+keys=$(tmux list-keys -T prefix)
+if [ "$profile" = work ]; then
+    if printf '%s\n' "$keys" | grep -Eq -- '-n (codex|claude) '; then
+        echo "Personal shortcuts appeared in the work profile" >&2
+        exit 1
+    fi
+else
+    printf '%s\n' "$keys" | grep -q -- '-n codex '
+    printf '%s\n' "$keys" | grep -q -- '-n claude '
+fi
+echo "Shell, Git, editor and workspace checks passed for $profile."

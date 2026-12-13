@@ -1,75 +1,98 @@
 # Laptop dotfiles
 
-My development environment for macOS, Linux and Windows. [chezmoi](https://www.chezmoi.io/) renders the platform-specific files in [home](home). The installer previews changes and checks for conflicts before writing. My [AI team skills](https://github.com/rbutov/skills) live in their own repository.
+Choose **personal** or **work**. Both profiles use [chezmoi](https://www.chezmoi.io/) for the same Git, shell, editor and workspace setup. Work uses a smaller package list and leaves local agents, sign-ins and credentials alone.
 
-## Set up or rerun from ~/code
+| | Personal | Work |
+| --- | --- | --- |
+| Shared tools | Git, GitHub CLI, Neovim, search, shell and terminal shortcuts | Same |
+| macOS packages | [Core](packages/Brewfile) plus [T3 Code Nightly, Codex and Claude Code](packages/Brewfile.agents) | [CLI only](packages/work/Brewfile), skipping all casks, mise, eza and git-delta |
+| macOS mobile tools | [Optional](packages/Brewfile.mobile) | Skipped |
+| Linux / WSL | [apt tools](packages/apt.txt) | [apt tools](packages/work/apt.txt) without build-essential |
+| Windows | [WinGet tools](packages/winget.txt) | [WinGet tools](packages/work/winget.txt) without Windows Terminal |
+| Personal agent integration | Optional [team skills](https://github.com/rbutov/skills) and tmux shortcuts | Skipped |
 
-Start with Python 3.9+, Git and GitHub CLI. Sign in with `gh auth login` for private repo access. On macOS, Linux or WSL, these commands reuse existing checkouts. Start in your home workspace even when the terminal opens in an app repository.
+## Start in ~/code
+
+Use Python 3.9+, Git and an authenticated GitHub CLI. From a ZIP, open the folder containing `dotfiles/` and skip cloning. An installed chezmoi works offline. If absent, `--bootstrap` downloads a temporary [v2.75.0](https://github.com/twpayne/chezmoi/releases/tag/v2.75.0) binary and verifies its [SHA-256](packages/chezmoi.sha256). Use preinstalled chezmoi and omit that flag on machines with restricted downloads.
 
 ```sh
 mkdir -p "$HOME/code"
 cd "$HOME/code" || exit
 [ -d dotfiles/.git ] || gh repo clone rbutov/dotfiles
-[ -d skills/.git ] || gh repo clone rbutov/skills
-python3 dotfiles/setup.py plan --bootstrap --skills
-python3 dotfiles/setup.py apply --bootstrap --skills --keep-existing
-python3 dotfiles/setup.py check --bootstrap --skills
 ```
 
-Use trusted checkouts only. To load the shortcuts through Oh My Zsh's default custom directory, add `--oh-my-zsh` to plan, apply and check. Your `.zshrc` stays untouched. Start a new terminal tab after applying.
+### Work laptop
 
-On Windows with PowerShell 7, use
+Only the dotfiles checkout is needed. These commands leave existing settings in place and avoid all personal AI installers, provider-specific keybindings and Ghostty templates.
+
+```sh
+python3 dotfiles/setup.py plan --profile work --bootstrap
+python3 dotfiles/setup.py apply --profile work --bootstrap --keep-existing
+python3 dotfiles/setup.py packages --profile work
+```
+
+If the preview matches what you want, install the shared tools and verify the setup.
+
+```sh
+python3 dotfiles/setup.py packages --profile work --install
+python3 dotfiles/setup.py check --profile work --bootstrap
+```
+
+### Personal laptop
+
+Clone the skills checkout if needed. On macOS the default personal package selection includes T3 Code Nightly, matching my current setup. It skips an existing T3 app or CLI and existing Codex and Claude executables. On Linux and Windows, use the [T3 installer](https://t3.codes/docs/install) and set up the providers separately.
+
+```sh
+[ -d skills/.git ] || gh repo clone rbutov/skills
+python3 dotfiles/setup.py plan --profile personal --bootstrap --skills
+python3 dotfiles/setup.py apply --profile personal --bootstrap --skills --keep-existing
+python3 dotfiles/setup.py packages --profile personal
+```
+
+Review the preview first. Then run
+
+```sh
+python3 dotfiles/setup.py packages --profile personal --install
+python3 dotfiles/setup.py check --profile personal --bootstrap --skills
+```
+
+For dotfiles alone omit `--skills`. That option runs the trusted sibling installer in a temporary home. Pass another path after `--skills` to choose a different trusted checkout. On macOS, add `--group core` to install just the main package list, `--group agents` for just the personal AI apps, or `--group mobile` for mobile tools. Xcode, SDK licenses, signing and account sign-ins remain local.
+
+### Windows PowerShell
+
+Choose one profile on the first line. Use the same folders as on macOS and Linux.
 
 ```powershell
+$Laptop = "work"  # or "personal"
 New-Item -ItemType Directory -Force -Path "$HOME/code" | Out-Null
 Set-Location "$HOME/code"
 if (!(Test-Path dotfiles/.git)) { gh repo clone rbutov/dotfiles }
-if (!(Test-Path skills/.git)) { gh repo clone rbutov/skills }
-py -3 dotfiles/setup.py plan --bootstrap --skills
-py -3 dotfiles/setup.py apply --bootstrap --skills --keep-existing
-py -3 dotfiles/setup.py check --bootstrap --skills
+$Flags = @("--profile", $Laptop, "--bootstrap")
+if ($Laptop -eq "personal") {
+    if (!(Test-Path skills/.git)) { gh repo clone rbutov/skills }
+    $Flags += "--skills"
+}
+py -3 dotfiles/setup.py plan @Flags
+py -3 dotfiles/setup.py apply @Flags --keep-existing
+py -3 dotfiles/setup.py packages --profile $Laptop
+py -3 dotfiles/setup.py check @Flags
 ```
 
-With a ZIP, extract the folders side by side, open their parent and run the Python commands. Inside the dotfiles checkout, use `python3 setup.py` instead. `--skills` uses the sibling checkout regardless of the current directory. To select a different trusted checkout, supply its path after the flag.
+Add `--install` to the package command after reviewing the list. This assumes default home locations. Check `$PROFILE` when Windows redirects Documents. Use WSL for the Unix terminal workflow.
 
-- **Dotfiles only** — omit `--skills`. The flag runs the trusted checkout's installer in a temporary home.
-- **Skills only** — run `python3 install.py` from the skills repository.
-- **Offline** — use an existing chezmoi on PATH. If it is missing, `--bootstrap` downloads a temporary copy of [v2.75.0](https://github.com/twpayne/chezmoi/releases/tag/v2.75.0) and checks its [SHA-256](packages/chezmoi.sha256). Downloads cover Intel/AMD 64-bit and ARM64 on all three systems.
-- **Existing laptop** — default application stops before any writes if a managed file differs. Use `--keep-existing` to add missing files only, or `--replace` after reviewing the list to back up and replace differences. Unrelated files are left alone. The installer refuses links and junctions along managed paths.
+### Reruns and conflicts
 
-### When files differ
-
-Review the plan before choosing `--replace`. When you keep existing settings, `check` continues to flag any differences. For a reviewed upgrade, use `python3 dotfiles/setup.py apply --bootstrap --skills --replace` from the parent directory.
-
-- An existing Git ignore file keeps its rules and exceptions. Replacement prepends only missing defaults. Nothing is removed from the local rule list.
-- Neovim cannot start cleanly with both `init.vim` and `init.lua`. A `BACKUP` entry for `init.vim` means `--replace` moves it to the dated backup before activating Lua. `--keep-existing` skips Lua when a legacy file is present. If both already exist, review and resolve the conflict. To revert, first move `init.lua` aside and then restore `init.vim`.
-
-## Install programs separately
-
-Run the remaining commands from the dotfiles checkout (`cd ~/code/dotfiles`).
-
-```sh
-python3 setup.py doctor
-python3 setup.py packages
-python3 setup.py packages --install
-```
-
-`doctor` lists commands on PATH. `packages` previews the package manager commands. Only `--install` runs them. Review the lists before installing, especially on an existing laptop.
-
-| System | Packages | Shell and editor |
-| --- | --- | --- |
-| macOS | [Homebrew bundle](packages/Brewfile) with Ghostty, mise and development tools | Fish or your current shell, tmux, Neovim, Lazygit |
-| Debian / Ubuntu / WSL | [apt](packages/apt.txt) with CLI tools | Fish, tmux and Neovim. Add Lazygit or a newer Neovim separately if needed. |
-| Other Linux | Use the apt list as a reference for your distribution | The Linux templates work without apt. |
-| Windows | [WinGet](packages/winget.txt) with PowerShell 7 and Windows Terminal | PowerShell, Neovim and Lazygit. Use WSL for the Unix terminal workflow. |
-
-On macOS, preview `python3 setup.py packages --group mobile` for [mobile development](packages/Brewfile.mobile) or `--group agents` for [Codex and Claude Code](packages/Brewfile.agents). Append `--install` only for the groups you want. Set up Xcode, SDK licenses, signing, T3 and account logins locally. [mise.toml](packages/mise.toml) lists optional fallback runtimes. Project-specific tool versions take priority.
+- An explicit `apply --profile` saves the choice in `~/.config/dotfiles/profile`. Later commands read it automatically. Keep adding `--skills` and `--oh-my-zsh` when you want to include those optional files. A laptop with no saved choice keeps the original personal templates and core-only package default.
+- `doctor` shows the tools for the selected profile. `packages` previews commands. Only `packages --install` runs a package manager. Work rejects personal package groups and `--skills`.
+- To switch an existing installation, preview the other profile with `plan --profile`, then use `apply --profile` with `--replace` after reviewing the changes. Switching changes managed files and future package selection. It never uninstalls applications, removes skills or deletes unrelated files.
+- Default apply stops before writing if a file differs. `--keep-existing` adds missing files. `check` still reports any differences. `--replace` backs up conflicting files before updating them. Managed paths reject symlinks and junctions.
+- Existing Git ignore rules and exceptions stay intact. Replacement prepends missing defaults. If Neovim already has `init.vim`, `--keep-existing` skips Lua. A `BACKUP` entry means `--replace` moves the old file aside before activating `init.lua`. To revert, move Lua aside first and restore the old file.
 
 ## Daily workflow
 
 Your login shell and existing `~/.gitconfig` stay in place. Set Git identity locally if needed. The setup assumes the default home and config locations. Check `$PROFILE` when Windows redirects Documents to OneDrive.
 
-**Fish** loads shortcuts automatically in a new interactive shell. For **Zsh or Bash** without the Oh My Zsh hook, source the following from your shell startup file if you want the shortcuts.
+For **Oh My Zsh**, add `--oh-my-zsh` to the plan, apply and check commands to load shortcuts via the default custom folder. **Fish** loads shortcuts automatically in a new interactive shell. For **Zsh or Bash** without the Oh My Zsh hook, source the following from your shell startup file if you want the shortcuts.
 
 ```sh
 . "$HOME/.config/terminal/work.sh"
@@ -84,20 +107,21 @@ Your login shell and existing `~/.gitconfig` stay in place. Set Git identity loc
 | Split or move between tmux panes | `Ctrl+T` then `\|` or `-`, then use the prefix with `h j k l` |
 | Resize or balance panes | `Ctrl+T` then `H J K L` or `=` |
 | Switch sessions or open Lazygit | `Ctrl+T` then `u` or `g` |
-| Open a Codex or Claude CLI window in the current folder | `Ctrl+T` then `a` or `y` |
+| Personal only · Start Codex or Claude in the current folder | `Ctrl+T` then `a` or `y` |
 
 **Neovim** starts offline. On version 0.12 or newer, run `:WorkPlugins`, review the prompt and restart. The [plugin list](home/dot_config/nvim/init.lua) pins four Git revisions. Use Space then `ff` to find files, `fg` to search, `gp` to inspect a Git hunk and `f=` to format explicitly. Language servers and formatters load when available locally. No project code is reformatted on save.
 
-**T3 Code** uses a fresh Codex thread with GPT-6.3 Astra at Extra High. Sign in to both Codex and Claude Code. Invoke `$research-team` for read-only investigation or `$feature-team` for implementation with report-only QA and independent review. The skills request Sol at Extra High and Opus at High. The tmux shortcuts open ordinary CLI sessions. T3 handles cross-provider delegation.
+**Personal T3 Code** uses a fresh Codex thread with GPT-6.3 Astra at Extra High. Sign in to both Codex and Claude Code. Invoke `$research-team` for read-only investigation or `$feature-team` for implementation with report-only QA and independent review. The skills request Sol at Extra High and Opus at High. The tmux shortcuts open ordinary CLI sessions. T3 handles cross-provider delegation.
 
 ## Update, check or restore
 
+From `~/code`, reuse the saved profile. Personal users with team skills should also run `git -C skills pull --ff-only` and add `--skills` to the Python commands.
+
 ```sh
-git pull --ff-only
-git -C ../skills pull --ff-only
-python3 setup.py plan --bootstrap --skills ../skills
-python3 setup.py apply --bootstrap --skills ../skills --replace
-python3 setup.py check --bootstrap --skills ../skills
+git -C dotfiles pull --ff-only
+python3 dotfiles/setup.py plan --bootstrap
+python3 dotfiles/setup.py apply --bootstrap --replace
+python3 dotfiles/setup.py check --bootstrap
 ```
 
 Check the preview before replacement. Each replacement stores the previous files under a printed `~/.dotfiles-backup-<date>-<id>/` path with their relative layout intact. To restore a file, move the current copy aside and copy the matching file back from that backup. New files have no previous copy. `check` exits 1 for missing or differing files, including paths deliberately skipped. No automatic pruning runs.
@@ -106,4 +130,4 @@ Keep overrides in `~/.config/git/local.inc`, `~/.config/fish/work.local.fish`, `
 
 ## Test changes
 
-With chezmoi on PATH, run `python3 -B -m unittest discover -s tests -v`. The combined test uses a sibling skills checkout. On Unix, `tests/smoke.sh` exercises Git, Fish, Bash, Zsh, Neovim and tmux with a disposable home and socket. For a manual trial, add `--home "/path/to/test home"` to plan, apply and check.
+From the dotfiles checkout with chezmoi on PATH, run `python3 -B -m unittest discover -s tests -v`. The combined test uses a sibling skills checkout. On Unix, `tests/smoke.sh personal` and `tests/smoke.sh work` exercise Git, Fish, Bash, Zsh, Neovim and tmux with a disposable home and socket. For a manual trial, add `--home "/path/to/test home"` to plan, apply and check.
