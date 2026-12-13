@@ -1,5 +1,5 @@
-# Optional fallback versions. Project files can specify their own versions.
+# Personal defaults. Project configs can select other versions.
 [tools]
-node = "24"
-pnpm = "10"
-python = "3.13"
+node = "26"
+pnpm = "12"
+python = "3.15"
