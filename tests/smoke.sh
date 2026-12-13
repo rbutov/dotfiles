@@ -29,6 +29,9 @@ git init --quiet -b main "$HOME/code/one project"
 cd "$HOME/code/one project"
 git -c user.name=Test -c user.email=test@example.invalid commit --quiet --allow-empty -m init
 git worktree add --quiet -b test '../two'
+# The idle tmux panes exit asynchronously. Keep login-shell history writes
+# out of the temporary home while the EXIT trap is removing it.
+export SHELL=/bin/sh HISTFILE=/dev/null
 first=$(dev --detach)
 test "$(dev --detach)" = "$first"
 test "$(dev --detach ../two)" != "$first"
