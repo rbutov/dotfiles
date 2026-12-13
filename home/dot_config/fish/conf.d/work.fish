@@ -3,6 +3,9 @@ status is-interactive; or return
 for folder in /opt/homebrew/bin /usr/local/bin $HOME/.local/bin
     test -d "$folder"; and fish_add_path --global --path "$folder"
 end
+if test -x /Applications/Ghostty.app/Contents/MacOS/ghostty; and not type -q ghostty
+    fish_add_path --global --path --append /Applications/Ghostty.app/Contents/MacOS
+end
 if type -q nvim
     set -q EDITOR; or set -gx EDITOR nvim
 end
