@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render personal dotfiles with chezmoi, then preview, verify or install them."""
+"""Render laptop dotfiles with chezmoi, then preview, verify or install them."""
 
 import argparse
 import json
@@ -15,6 +15,8 @@ import tempfile
 from scripts import tools
 
 ROOT = Path(__file__).resolve().parent
+PROFILES = ("personal", "work")
+PROFILE_PATH = Path(".config/dotfiles/profile")
 
 
 @dataclass(frozen=True)
@@ -23,8 +25,10 @@ class File:
     executable: bool
 
 
-def render(tmp, bootstrap=False, skills=None, system=None, oh_my_zsh=False):
+def render(tmp, bootstrap=False, skills=None, system=None, oh_my_zsh=False, profile="personal"):
     """Keep state, rendered templates and optional skill installation off the live home."""
+    if profile == "work" and skills is not None:
+        raise ValueError("The work profile skips personal team skills. Omit --skills.")
     tool = tools.chezmoi(tmp, bootstrap)
     stage = tmp / "home"
     stage.mkdir()
@@ -35,8 +39,10 @@ def render(tmp, bootstrap=False, skills=None, system=None, oh_my_zsh=False):
         "--cache", str(tmp / "cache"), "--persistent-state", str(tmp / "state"),
         "--no-tty", "--no-pager",
     ]
+    data = {"laptopProfile": profile}
     if system:  # Exercise the other platform templates in tests.
-        command += ["--override-data", json.dumps({"chezmoi": {"os": system}})]
+        data["chezmoi"] = {"os": system}
+    command += ["--override-data", json.dumps(data)]
     subprocess.run(command + ["apply", "--exclude", "scripts,externals"], check=True)
     if oh_my_zsh:
         if not (stage / ".config/terminal/work.sh").is_file():
@@ -155,12 +161,24 @@ def apply(home, changes, replace):
         raise
 
 
+def selected_profile(home, args):
+    """Keep the saved profile for unqualified reruns, including package installs."""
+    existing = inspect_file(home, PROFILE_PATH)
+    saved = existing.data.decode("utf-8").strip() if existing else None
+    if existing and saved not in PROFILES:
+        raise ValueError(f"Invalid profile in {home / PROFILE_PATH}. Expected personal or work.")
+    if saved and args.profile and saved != args.profile:
+        if (args.action == "apply" and not args.replace) or (args.action == "packages" and args.install):
+            raise ValueError(f"This home uses the {saved} profile. Review plan before switching with apply --replace.")
+    return args.profile or saved
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=PROFILES, help="laptop profile, remembered on apply")
     commands = parser.add_subparsers(dest="action", required=True)
     for action in ("plan", "apply", "check"):
         sub = commands.add_parser(action)
-        sub.add_argument("--home", type=Path, default=Path.home(), help="target home directory")
         sub.add_argument("--bootstrap", action="store_true", help="fetch temporary chezmoi if missing")
         sub.add_argument("--skills", type=Path, nargs="?", const=ROOT.parent / "skills",
                          help="use the trusted sibling skills checkout or give its path")
@@ -171,16 +189,34 @@ def main():
             policy.add_argument("--keep-existing", action="store_true", help="install only missing files")
     commands.add_parser("doctor", help="show local tool availability")
     packages = commands.add_parser("packages", help="preview platform dependencies")
-    packages.add_argument("--group", choices=["core", "mobile", "agents"], default="core")
+    packages.add_argument("--group", choices=["core", "mobile", "agents"],
+                          help="install only one package group instead of the profile defaults")
     packages.add_argument("--install", action="store_true", help="actually run the package manager")
+    for sub in commands.choices.values():
+        sub.add_argument("--profile", choices=PROFILES, default=argparse.SUPPRESS,
+                         help="profile to use instead of the default")
+        sub.add_argument("--home", type=Path, default=Path.home(), help="home for configuration and profile")
     args = parser.parse_args()
-    if args.action == "doctor":
-        return tools.doctor()
-    if args.action == "packages":
-        return tools.packages(args.group, args.install)
     home = args.home.expanduser().absolute()
+    choice = selected_profile(home, args)
+    profile = choice or "personal"
+    print(f"Profile: {profile}")
+    if args.action == "doctor":
+        return tools.doctor(profile)
+    if args.action == "packages":
+        if args.install and home.resolve() != Path.home().resolve():
+            raise ValueError("Packages install on this computer. Omit --home or preview without --install.")
+        # Keep old unprofiled installs on the original core-only default.
+        group = args.group if choice else (args.group or "core")
+        return tools.packages(group, args.install, profile)
+
     with tempfile.TemporaryDirectory(prefix="dotfiles-") as tmp:
-        stage = render(Path(tmp), args.bootstrap, args.skills, oh_my_zsh=args.oh_my_zsh)
+        stage = render(Path(tmp), args.bootstrap, args.skills,
+                       oh_my_zsh=args.oh_my_zsh, profile=profile)
+        if choice:
+            marker = stage / PROFILE_PATH
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_bytes((profile + "\n").encode("ascii"))
         changes = compare(stage, home)
         for key, (old, new) in changes.items():
             action = "BACKUP" if new is None else ("DIFF" if old else "NEW")

@@ -5,6 +5,7 @@ import os
 import shlex
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -49,25 +50,37 @@ def chezmoi(tmp, bootstrap):
     return str(exe)
 
 
-def package_commands(system, group):
+def package_commands(system, group, profile="personal"):
+    if group is None:
+        commands = package_commands(system, "core", profile)
+        if profile == "personal" and system == "darwin":
+            commands += package_commands(system, "agents", profile)
+        return commands
+    if profile == "work" and group != "core":
+        raise ValueError("The work profile includes only the core CLI tools.")
+    folder = PACKAGES / "work" if profile == "work" else PACKAGES
     if system == "darwin":
         suffix = "" if group == "core" else "." + group
-        return [["brew", "bundle", "install", "--no-upgrade", "--file", str(PACKAGES / ("Brewfile" + suffix))]]
+        return [["brew", "bundle", "install", "--no-upgrade", "--file", str(folder / ("Brewfile" + suffix))]]
     if group != "core":
         raise ValueError("The mobile and agents package groups currently use macOS Homebrew.")
     if system == "windows":
-        ids = (PACKAGES / "winget.txt").read_text().split()
+        ids = (folder / "winget.txt").read_text().split()
         return [["winget", "install", "--exact", "--id", app, "--no-upgrade"] for app in ids]
     if system == "linux" and shutil.which("apt-get"):
-        tools = (PACKAGES / "apt.txt").read_text().split()
+        tools = (folder / "apt.txt").read_text().split()
         prefix = [] if os.geteuid() == 0 else ["sudo"]
         return [prefix + ["apt-get", "update"], prefix + ["apt-get", "install", *tools]]
     raise ValueError("Use the package list as a guide on this distribution. Configs work independently.")
 
 
-def packages(group, install):
-    commands = package_commands(platform.system().lower(), group)
+def packages(group, install, profile="personal"):
+    commands = package_commands(platform.system().lower(), group, profile)
     for command in commands:
+        if command[0] == "brew":
+            manifest = Path(command[-1]).read_text(encoding="utf-8")
+            entries = re.findall(r'^(?:brew|cask) "([^"]+)"', manifest, re.MULTILINE)
+            print("Brewfile entries: " + ", ".join(entries))
         print(subprocess.list2cmdline(command) if sys.platform == "win32" else shlex.join(command))
     if install:
         for command in commands:
@@ -76,11 +89,20 @@ def packages(group, install):
         print("Preview only. Add --install to run these commands.")
 
 
-def doctor():
-    tools = ["git", "gh", "chezmoi", "nvim", "lazygit", "rg", "fd", "fzf", "mise", "codex", "claude"]
-    tools += ["pwsh", "winget"] if sys.platform == "win32" else ["fish", "tmux", "ghostty"]
+def doctor(profile="personal"):
+    tools = ["git", "gh", "chezmoi", "nvim", "rg", "fd", "fzf", "jq"]
+    tools += ["pwsh", "winget"] if sys.platform == "win32" else ["fish", "tmux"]
+    if sys.platform in ("win32", "darwin"):
+        tools.append("lazygit")
+    if profile == "personal":
+        tools += ["t3", "codex", "claude"]
+        if sys.platform == "darwin":
+            tools += ["mise", "ghostty"]
     for name in tools:
         path = shutil.which(name)
+        if name == "t3" and not path and sys.platform == "darwin":
+            path = next((str(folder / app) for folder in (Path("/Applications"), Path.home() / "Applications")
+                         for app in ("T3 Code (Nightly).app", "T3 Code.app") if (folder / app).is_dir()), None)
         if name == "ghostty" and not path and sys.platform == "darwin":
             path = shutil.which("/Applications/Ghostty.app/Contents/MacOS/ghostty")
         if name == "fd" and not path:

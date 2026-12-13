@@ -12,7 +12,8 @@ cleanup() {
     rm -rf "$sandbox"
 }
 trap cleanup EXIT
-python3 -B setup.py apply
+profile=${1:-personal}
+python3 -B setup.py apply --profile "$profile"
 python3 -B setup.py check
 export PATH="$HOME/.local/bin:$PATH"
 test "$(git config --get alias.st)" = "status --short --branch"
@@ -33,4 +34,14 @@ test "$(dev --detach)" = "$first"
 test "$(dev --detach ../two)" != "$first"
 test "$(tmux list-panes -a | wc -l)" -eq 4
 test "$(tmux show-options -gv prefix)" = C-t
-echo 'Shell, Git, editor and workspace checks passed.'
+keys=$(tmux list-keys -T prefix)
+if [ "$profile" = work ]; then
+    if printf '%s\n' "$keys" | grep -Eq -- '-n (codex|claude) '; then
+        echo "Personal shortcuts appeared in the work profile" >&2
+        exit 1
+    fi
+else
+    printf '%s\n' "$keys" | grep -q -- '-n codex '
+    printf '%s\n' "$keys" | grep -q -- '-n claude '
+fi
+echo "Shell, Git, editor and workspace checks passed for $profile."

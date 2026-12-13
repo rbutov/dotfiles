@@ -3,4 +3,6 @@ Thumbs.db
 *.swp
 *.swo
 *~
+{{ if ne (index . "laptopProfile") "work" -}}
 **/.claude/settings.local.json
+{{ end -}}

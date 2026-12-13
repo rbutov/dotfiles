@@ -19,6 +19,8 @@ if ! command -v project >/dev/null 2>&1; then
         cd -- "${CODE_ROOT:-$HOME/code}/${1:-}" || return 1
     }
 fi
+{{ if ne (index . "laptopProfile") "work" -}}
 if [ -x /Applications/Ghostty.app/Contents/MacOS/ghostty ] && ! command -v ghostty >/dev/null 2>&1; then
     export PATH="$PATH:/Applications/Ghostty.app/Contents/MacOS"
 fi
+{{ end -}}

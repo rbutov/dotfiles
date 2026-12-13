@@ -15,3 +15,6 @@ Documents
 {{ else }}
 Library
 {{ end }}
+{{ if eq (index . "laptopProfile") "work" }}
+.config/ghostty
+{{ end }}
